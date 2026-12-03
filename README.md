@@ -31,7 +31,7 @@ The project will evaluate how latency, jitter, packet loss, and transport protoc
 
 ## Division of Responsibilities
 
-### Developer 1 — Game and Client
+### Developer 1: Najiya Ahmad — Game and Client
 
 - Implement game.py.
 - Implement client.py.
@@ -41,7 +41,7 @@ The project will evaluate how latency, jitter, packet loss, and transport protoc
 - Implement collisions and scoring.
 - Integrate the client with the networking interface.
 
-### Developer 2 — Server and Networking
+### Developer 2: Hanzala Ahmad — Server and Networking
 
 - Implement server.py.
 - Implement network.py.

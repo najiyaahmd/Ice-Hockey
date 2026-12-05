@@ -87,15 +87,188 @@ class Game:
         player["x"] += dx * PLAYER_SPEED * dt
         player["y"] += dy * PLAYER_SPEED * dt
 
+        self.keep_player_in_bounds(player)
+
+    def keep_player_in_bounds(self, player):
+        player["x"] = max(
+            PLAYER_RADIUS,
+            min(player["x"], WIDTH - PLAYER_RADIUS)
+        )
+
+        player["y"] = max(
+            PLAYER_RADIUS,
+            min(player["y"], HEIGHT - PLAYER_RADIUS)
+        )
+
+
+    def move_puck(self, dt):
+        self.puck["x"] += self.puck["vx"] * dt
+        self.puck["y"] += self.puck["vy"] * dt
+
+        self.handle_puck_boundaries()
+
+    def handle_puck_boundaries(self):
+        puck = self.puck
+
+        # Left boundary
+        if puck["x"] < PUCK_RADIUS:
+            puck["x"] = PUCK_RADIUS
+            puck["vx"] = abs(puck["vx"]) #abs ensures puck travels in right direction
+
+        # Right boundary
+        if puck["x"] > WIDTH - PUCK_RADIUS:
+            puck["x"] = WIDTH - PUCK_RADIUS
+            puck["vx"] = -abs(puck["vx"])
+
+        # Top boundary
+        if puck["y"] < PUCK_RADIUS:
+            puck["y"] = PUCK_RADIUS
+            puck["vy"] = abs(puck["vy"])
+
+        # Bottom boundary
+        if puck["y"] > HEIGHT - PUCK_RADIUS:
+            puck["y"] = HEIGHT - PUCK_RADIUS
+            puck["vy"] = -abs(puck["vy"])
+
+    def handle_player_collision(self):
+        player1 = self.players["1"]
+        player2 = self.players["2"]
+
+        dx = player2["x"] - player1["x"]
+        dy = player2["y"] - player1["y"]
+
+        distance = math.sqrt(dx ** 2 + dy ** 2)
+        min_distance = PLAYER_RADIUS * 2
+
+        if distance >= min_distance:
+            return
+
+        # Calculate the collision direction
+        if distance == 0:
+            nx = 1
+            ny = 0
+        else:
+            nx = dx / distance
+            ny = dy / distance
+
+        # Calculate how much the players overlap
+        overlap = min_distance - distance
+
+        # Move both players apart equally
+        player1["x"] -= nx * overlap / 2
+        player1["y"] -= ny * overlap / 2
+
+        player2["x"] += nx * overlap / 2
+        player2["y"] += ny * overlap / 2
+
+        self.keep_player_in_bounds(player1)
+        self.keep_player_in_bounds(player2)
+
+
+    def handle_player_puck_collision(self, player_id, vx, vy):
+        player = self.players[player_id]
+        puck = self.puck
+
+        dx = puck["x"] - player["x"]
+        dy = puck["y"] - player["y"]
+
+        distance = math.sqrt(dx ** 2 + dy ** 2)
+        min_distance = PLAYER_RADIUS + PUCK_RADIUS
+
+        if distance > min_distance:
+            return
+
+        # Calculate direction from player to puck
+        if distance == 0:
+            speed = math.sqrt(vx ** 2 + vy ** 2)
+
+            if speed > 0:
+                nx = vx / speed
+                ny = vy / speed
+            else:
+                nx = 1
+                ny = 0
+        else:
+            nx = dx / distance
+            ny = dy / distance
+
+        # Move puck outside the player
+        puck["x"] = player["x"] + nx * min_distance
+        puck["y"] = player["y"] + ny * min_distance
+
+        # Calculate relative velocity
+        relative_vx = puck["vx"] - vx
+        relative_vy = puck["vy"] - vy
+
+        normal_speed = relative_vx * nx + relative_vy * ny
+
+        # Apply an impulse only when objects are approaching
+        if normal_speed < 0:
+            impulse = -1.5 * normal_speed
+
+            puck["vx"] += impulse * nx
+            puck["vy"] += impulse * ny
+
+        self.limit_puck_speed()
+        self.handle_puck_boundaries()
+
+    def limit_puck_speed(self):
+        puck = self.puck
+
+        speed = math.sqrt(
+            puck["vx"] ** 2 + puck["vy"] ** 2
+        )
+
+        if speed > PUCK_MAX_SPEED:
+            puck["vx"] *= PUCK_MAX_SPEED / speed
+            puck["vy"] *= PUCK_MAX_SPEED / speed
+
     def update(self, inputs, dt):
         if self.status != "playing":
             return
 
-        for player_id in self.players:
-            self.move_player(player_id, inputs[player_id], dt)
+        if dt <= 0:
+            return
+        # Prevent large jumps if the game temporarily freezes
+        dt = min(dt, 0.1)
 
+        # Split movement into smaller physics steps
+        steps = max(1, math.ceil(dt * 120))
+        step_dt = dt / steps
+
+        for _ in range(steps):
+            player_velocities = {}
+
+            # Move both players and calculate their velocities
+            for player_id, player in self.players.items():
+                old_x = player["x"]
+                old_y = player["y"]
+
+                self.move_player(
+                    player_id, inputs[player_id], step_dt
+                )
+
+                vx = (player["x"] - old_x) / step_dt
+                vy = (player["y"] - old_y) / step_dt
+
+                player_velocities[player_id] = (vx, vy)
+
+            # Resolve player collisions
+            for _ in range(4):
+                self.handle_player_collision()
+
+            # Move puck and check boundaries
+            self.move_puck(step_dt)
+
+            # Check collisions between each player and puck
+            for player_id in self.players:
+                vx, vy = player_velocities[player_id]
+
+                self.handle_player_puck_collision(
+                    player_id, vx, vy
+                )
         self.tick += 1
-        
+
     def get_state(self): #returns the games state
         return {
             "type": "state",

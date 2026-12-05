@@ -37,7 +37,7 @@ The project will evaluate how latency, jitter, packet loss, and transport protoc
 - Implement client.py.
 - Design and render the hockey rink.
 - Implement player movement.
-- Implement puck physics and shooting.
+- Implement puck physics.
 - Implement collisions and scoring.
 - Integrate the client with the networking interface.
 
@@ -66,10 +66,9 @@ The project will evaluate how latency, jitter, packet loss, and transport protoc
 3. Players cannot leave the playing area.
 4. Players can collide with each other and the puck.
 5. Players can move the puck through physical contact.
-6. Players can shoot the puck using a dedicated shooting button when within shooting range.
-7. The puck gradually slows down due to friction.
-8. The puck rebounds off the rink boundaries outside the goal openings.
-9. A goal is awarded when the puck fully crosses the opponent's goal line within the goal opening
+6. The puck gradually slows down due to friction.
+7. The puck rebounds off the rink boundaries outside the goal openings.
+8. A goal is awarded when the puck fully crosses the opponent's goal line within the goal opening
 10. Player and puck positions reset after each goal.
 11. The first player to score five goals wins.
 
@@ -77,17 +76,17 @@ The project will evaluate how latency, jitter, packet loss, and transport protoc
 
 ### Local Multiplayer
 
-Player 1 will use keys 'W' 'A' 'S' and 'D' to move around and 'Q' to shoot.
-Player 2 will use the arrow keys and spacebar to shoot.
+Player 1 will use keys 'W' 'A' 'S' and 'D' to move around 
+Player 2 will use the arrow keys 
 
 ### Network Multiplayer
 
 Each client controls only its assigned player.
-WASD or arrow keys will control movement, and Space will control shooting.
+WASD or arrow keys will control movement
 
 Movement and physics will be time-based rather than frame-based.
 
-Physics constants, including friction, shooting range, and shooting cooldown, will be tuned during development.
+Physics constants, including friction, will be tuned during development.
 
 ## Coordinate System
 
@@ -117,7 +116,7 @@ Both clients communicate directly with the server rather than with each other.
 - Assign player IDs.
 - Process player inputs.
 - Update game physics.
-- Handle collisions and shooting.
+- Handle collisions
 - Calculate scores.
 - Determine the winner.
 - Broadcast authoritative game state.
@@ -174,13 +173,12 @@ Client to server:
     "down": false,
     "left": false,
     "right": true,
-    "shoot": false
 }
 ```
 
 The sequence number increases with every input message.
 
-Movement and shooting fields represent the current keyboard input state.
+Movementfields represent the current keyboard input state.
 
 The server identifies the player using the established TCP connection or registered UDP endpoint.
 

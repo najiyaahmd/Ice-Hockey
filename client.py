@@ -1,8 +1,16 @@
 #implement graphical window with pygame
 import pygame
 
-from game import WIDTH, HEIGHT, FPS, GOAL_TOP, GOAL_BOTTOM
-
+from game import (
+    Game,
+    WIDTH,
+    HEIGHT,
+    FPS,
+    GOAL_TOP,
+    GOAL_BOTTOM,
+    PLAYER_RADIUS,
+    PUCK_RADIUS
+)
 # Rink colours with RGB colour values
 ICE = (234, 246, 252) #icy blue base
 RED = (214, 69, 69) #red centerline lines
@@ -10,7 +18,72 @@ BLUE = (52, 120, 196) #blue line
 BOARDS = (64, 84, 105) #Boarder
 CREASE = (189, 220, 245) #Goal crease slightly darker shadow
 
+# Player and Puck colours
+PLAYER_ONE = (37, 99, 235)
+PLAYER_TWO = (220, 38, 38)
+BLACK = (23, 23, 23)
+WHITE = (255, 255, 255)
+SCOREBOARD = (36, 52, 71)
 #note: need to return whole numbers so it aligns with the pixel coordinates
+
+def draw_players(screen, state, font):
+  #instead of writing seperate drawing code for each player, loop dictionary
+    for player_id, player in state["players"].items(): 
+
+        x = int(player["x"])
+        y = int(player["y"])
+
+        if player_id == "1":
+            colour = PLAYER_ONE
+        else:
+            colour = PLAYER_TWO
+
+        pygame.draw.circle(
+            screen, colour, (x, y), PLAYER_RADIUS
+        )
+
+        label = font.render(player_id, True, WHITE) #surface with player number
+        label_rect = label.get_rect(center=(x, y)) #centers text
+
+        screen.blit(label, label_rect) # draws our text onto the game window
+
+
+def draw_puck(screen, state):
+    puck = state["puck"]
+
+    x = int(puck["x"])
+    y = int(puck["y"])
+
+    pygame.draw.circle(
+        screen, BLACK, (x, y), PUCK_RADIUS
+    )
+
+
+def draw_scoreboard(screen, state, font):
+    score1 = state["players"]["1"]["score"]
+    score2 = state["players"]["2"]["score"]
+
+    scoreboard_rect = pygame.Rect(
+        WIDTH // 2 - 125, 20, 250, 65
+    )
+
+    pygame.draw.rect(
+        screen, SCOREBOARD, scoreboard_rect,
+        border_radius=12
+    )
+
+    # Allows scoreboard to automatically display current score
+    text = font.render(
+        f"P1: {score1}  |  P2: {score2}",
+        True, WHITE
+    )
+
+    text_rect = text.get_rect(
+        center=scoreboard_rect.center
+    )
+
+    screen.blit(text, text_rect)
+
 def draw_rink(screen):
     screen.fill(ICE) #fills background with a colour
 
@@ -75,6 +148,13 @@ def main():
     pygame.display.set_caption("Ice Hockey")
 
     clock = pygame.time.Clock()
+    
+    player_font = pygame.font.Font(None, 24)
+    score_font = pygame.font.Font(None, 36)
+
+    game = Game() #creates instance of the class
+    game.status = "playing" #currently running offline match so not waiting for connections
+
     running = True
 
     while running:
@@ -82,7 +162,11 @@ def main():
             if event.type == pygame.QUIT:
                 running = False
 
+        state = game.get_state()
         draw_rink(screen)
+        draw_players(screen,state,player_font)
+        draw_puck(screen, state)
+        draw_scoreboard(screen,state,score_font)
 
         pygame.display.flip()
         clock.tick(FPS) #maintain max frames

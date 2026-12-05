@@ -141,6 +141,26 @@ def draw_rink(screen):
                              (x, y), (x, y + 10), 4)
 
 
+def get_inputs():
+    keys = pygame.key.get_pressed() 
+
+    return {
+        "1": {
+            "up": keys[pygame.K_w],
+            "down": keys[pygame.K_s],
+            "left": keys[pygame.K_a],
+            "right": keys[pygame.K_d],
+            "shoot": keys[pygame.K_q]
+        },
+        "2": {
+            "up": keys[pygame.K_UP],
+            "down": keys[pygame.K_DOWN],
+            "left": keys[pygame.K_LEFT],
+            "right": keys[pygame.K_RIGHT],
+            "shoot": keys[pygame.K_SPACE]
+        }
+    }
+
 def main():
     pygame.init()
 
@@ -158,18 +178,25 @@ def main():
     running = True
 
     while running:
+       # Time passed since previous frame, in seconds
+        dt = clock.tick(FPS) / 1000.0
+
         for event in pygame.event.get():
             if event.type == pygame.QUIT:
                 running = False
 
+        # Get keyboard input and update the game
+        inputs = get_inputs()
+        game.update(inputs, dt)
+
         state = game.get_state()
+
         draw_rink(screen)
         draw_players(screen,state,player_font)
         draw_puck(screen, state)
         draw_scoreboard(screen,state,score_font)
 
         pygame.display.flip()
-        clock.tick(FPS) #maintain max frames
 
     pygame.quit()
 

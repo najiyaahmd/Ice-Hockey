@@ -1,3 +1,5 @@
+import math 
+
 # Game constants
 WIDTH = 1000 # of rink
 HEIGHT = 600  
@@ -47,6 +49,53 @@ class Game:
         self.status = "waiting"
         self.winner = None
 
+    def move_player(self, player_id, inputs, dt):
+        player = self.players[player_id]
+
+        dx = 0 #horizontal movement 
+        dy = 0 #vertical movement
+
+        #movement direction
+        #seperate because keys can be pressed at the same time
+        if inputs["up"]:
+            dy -= 1
+
+        if inputs["down"]:
+            dy += 1
+
+        if inputs["left"]:
+            dx -= 1
+
+        if inputs["right"]:
+            dx += 1
+
+        # Normalize diagonal movement
+        # have to do this because without it, moving diagonally would b
+        # faster than moving in a straight line
+        #eg 300p/s up + 300p/s right will have a combined speed of approx 424p/s
+        length = math.sqrt(dx ** 2 + dy ** 2) #pythagorean theorem
+
+        #changes vector length to 1 while preserving direction 
+        #i.e: W + D -> 1 WD not, 1.44 WD
+        if length > 0:
+            dx /= length
+            dy /= length
+
+        # Update player position with normalized direction
+        #dt = delta time: the amt of time passed since last update
+        #recall: distane = speed x time
+        player["x"] += dx * PLAYER_SPEED * dt
+        player["y"] += dy * PLAYER_SPEED * dt
+
+    def update(self, inputs, dt):
+        if self.status != "playing":
+            return
+
+        for player_id in self.players:
+            self.move_player(player_id, inputs[player_id], dt)
+
+        self.tick += 1
+        
     def get_state(self): #returns the games state
         return {
             "type": "state",

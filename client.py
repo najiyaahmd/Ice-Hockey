@@ -140,6 +140,51 @@ def draw_rink(screen):
             pygame.draw.line(screen, RED,
                              (x, y), (x, y + 10), 4)
 
+def draw_game_over(screen, state, title_font, message_font):
+    if state["status"] != "finished":
+        return
+
+    # Dark transparent overlay
+    overlay = pygame.Surface(
+        (WIDTH, HEIGHT), pygame.SRCALPHA
+    )
+
+    overlay.fill((0, 0, 0, 170))
+    screen.blit(overlay, (0, 0))
+
+    winner = state["winner"]
+
+    title = title_font.render(
+        f"Player {winner} Wins!", True, WHITE
+    )
+
+    score1 = state["players"]["1"]["score"]
+    score2 = state["players"]["2"]["score"]
+
+    final_score = message_font.render(
+        f"Final Score: {score1} - {score2}",
+        True, WHITE
+    )
+
+    restart_message = message_font.render(
+        "Press R to play again", True, WHITE
+    )
+
+    title_rect = title.get_rect(
+        center=(WIDTH // 2, HEIGHT // 2 - 60)
+    )
+
+    score_rect = final_score.get_rect(
+        center=(WIDTH // 2, HEIGHT // 2 + 10)
+    )
+
+    restart_rect = restart_message.get_rect(
+        center=(WIDTH // 2, HEIGHT // 2 + 70)
+    )
+
+    screen.blit(title, title_rect)
+    screen.blit(final_score, score_rect)
+    screen.blit(restart_message, restart_rect)
 
 def get_inputs():
     keys = pygame.key.get_pressed() 
@@ -169,6 +214,8 @@ def main():
     
     player_font = pygame.font.Font(None, 24)
     score_font = pygame.font.Font(None, 36)
+    title_font = pygame.font.Font(None, 64)
+    message_font = pygame.font.Font(None, 36)
 
     game = Game() #creates instance of the class
     game.status = "playing" #currently running offline match so not waiting for connections
@@ -183,6 +230,20 @@ def main():
             if event.type == pygame.QUIT:
                 running = False
 
+            if event.type == pygame.KEYDOWN:
+
+                # Restart after the match finishes
+                if event.key == pygame.K_r:
+                    if game.status == "finished":
+                        game.restart()
+
+                # Exit using Escape
+                if event.key == pygame.K_ESCAPE:
+                    running = False
+
+        if not running:
+            break
+
         # Get keyboard input and update the game
         inputs = get_inputs()
         game.update(inputs, dt)
@@ -194,6 +255,10 @@ def main():
         draw_puck(screen, state)
         draw_scoreboard(screen,state,score_font)
 
+        # Display winner if the game has finished
+        draw_game_over(
+            screen, state, title_font, message_font
+        )
         pygame.display.flip()
 
     pygame.quit()

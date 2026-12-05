@@ -13,6 +13,8 @@ PLAYER_SPEED = 300
 # Puck settings
 PUCK_RADIUS = 9 
 PUCK_MAX_SPEED = 800
+PUCK_FRICTION = 0.9
+PUCK_STOP_SPEED = 5
 
 # Goal settings
 GOAL_HEIGHT = 160
@@ -106,18 +108,17 @@ class Game:
 
         self.handle_puck_boundaries()
 
+    #so puck can go in the goal (no collision)
+    #true when the entire puck fits btwn goalposts
+    def puck_in_goal_opening(self):
+        return (
+            GOAL_TOP + PUCK_RADIUS
+            <= self.puck["y"]
+            <= GOAL_BOTTOM - PUCK_RADIUS
+        )
+    
     def handle_puck_boundaries(self):
         puck = self.puck
-
-        # Left boundary
-        if puck["x"] < PUCK_RADIUS:
-            puck["x"] = PUCK_RADIUS
-            puck["vx"] = abs(puck["vx"]) #abs ensures puck travels in right direction
-
-        # Right boundary
-        if puck["x"] > WIDTH - PUCK_RADIUS:
-            puck["x"] = WIDTH - PUCK_RADIUS
-            puck["vx"] = -abs(puck["vx"])
 
         # Top boundary
         if puck["y"] < PUCK_RADIUS:
@@ -128,6 +129,19 @@ class Game:
         if puck["y"] > HEIGHT - PUCK_RADIUS:
             puck["y"] = HEIGHT - PUCK_RADIUS
             puck["vy"] = -abs(puck["vy"])
+
+        # Only bounce off side boards outside goal openings
+        if not self.puck_in_goal_opening():
+
+          # Left boundary
+          if puck["x"] < PUCK_RADIUS:
+            puck["x"] = PUCK_RADIUS
+            puck["vx"] = abs(puck["vx"]) #abs ensures puck travels in right direction
+
+          # Right boundary
+          if puck["x"] > WIDTH - PUCK_RADIUS:
+            puck["x"] = WIDTH - PUCK_RADIUS
+            puck["vx"] = -abs(puck["vx"])
 
     def handle_player_collision(self):
         player1 = self.players["1"]
@@ -221,6 +235,77 @@ class Game:
         if speed > PUCK_MAX_SPEED:
             puck["vx"] *= PUCK_MAX_SPEED / speed
             puck["vy"] *= PUCK_MAX_SPEED / speed
+    
+    def apply_puck_friction(self, dt):
+        puck = self.puck
+
+        #puck retains 80% of its velocity after 1 sec, assuming no more collisions
+        #use dt so u lose 20% o its speed every second, not every frame
+        friction_factor = PUCK_FRICTION ** dt
+
+        puck["vx"] *= friction_factor
+        puck["vy"] *= friction_factor
+
+        speed = math.sqrt(
+            puck["vx"] ** 2 + puck["vy"] ** 2
+        )
+
+        #prevents puck from being super slow forever
+        if speed < PUCK_STOP_SPEED: 
+            puck["vx"] = 0.0
+            puck["vy"] = 0.0
+
+    def reset_positions(self):
+        self.players["1"]["x"] = WIDTH / 4
+        self.players["1"]["y"] = HEIGHT / 2
+
+        self.players["2"]["x"] = WIDTH * 3 / 4
+        self.players["2"]["y"] = HEIGHT / 2
+
+        self.puck["x"] = WIDTH / 2
+        self.puck["y"] = HEIGHT / 2
+
+        self.puck["vx"] = 0.0
+        self.puck["vy"] = 0.0
+
+    def check_goal(self):
+        puck = self.puck
+
+        if not self.puck_in_goal_opening():
+            return False
+
+        scorer = None
+
+        # Player 2 scores in the left goal
+        if puck["x"] <= -PUCK_RADIUS:
+            scorer = "2"
+
+        # Player 1 scores in the right goal
+        elif puck["x"] >= WIDTH + PUCK_RADIUS:
+            scorer = "1"
+
+        if scorer is None:
+            return False
+
+        self.players[scorer]["score"] += 1
+
+        # Check whether the player has won
+        if self.players[scorer]["score"] >= WINNING_SCORE:
+            self.status = "finished"
+            self.winner = int(scorer)
+
+        self.reset_positions()
+
+        return True
+    
+    def restart(self):
+        self.players["1"]["score"] = 0
+        self.players["2"]["score"] = 0
+
+        self.reset_positions()
+
+        self.status = "playing"
+        self.winner = None
 
     def update(self, inputs, dt):
         if self.status != "playing":
@@ -228,12 +313,15 @@ class Game:
 
         if dt <= 0:
             return
+
         # Prevent large jumps if the game temporarily freezes
         dt = min(dt, 0.1)
 
         # Split movement into smaller physics steps
         steps = max(1, math.ceil(dt * 120))
         step_dt = dt / steps
+
+        goal_scored = False
 
         for _ in range(steps):
             player_velocities = {}
@@ -259,6 +347,10 @@ class Game:
             # Move puck and check boundaries
             self.move_puck(step_dt)
 
+            # Check if the puck has entered a goal
+            if self.check_goal():
+                break
+
             # Check collisions between each player and puck
             for player_id in self.players:
                 vx, vy = player_velocities[player_id]
@@ -266,6 +358,16 @@ class Game:
                 self.handle_player_puck_collision(
                     player_id, vx, vy
                 )
+
+                # A collision may push the puck into a goal
+                if self.check_goal():
+                    goal_scored = True
+                    break
+            if goal_scored:
+                break   
+            # Gradually slow down the puck
+            self.apply_puck_friction(step_dt)
+
         self.tick += 1
 
     def get_state(self): #returns the games state

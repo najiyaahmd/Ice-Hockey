@@ -12,7 +12,6 @@ PLAYER_SPEED = 300
 
 # Puck settings
 PUCK_RADIUS = 9 
-PUCK_SHOOT_SPEED = 600
 PUCK_MAX_SPEED = 800
 
 # Goal settings

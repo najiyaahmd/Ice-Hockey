@@ -149,15 +149,13 @@ def get_inputs():
             "up": keys[pygame.K_w],
             "down": keys[pygame.K_s],
             "left": keys[pygame.K_a],
-            "right": keys[pygame.K_d],
-            "shoot": keys[pygame.K_q]
+            "right": keys[pygame.K_d]
         },
         "2": {
             "up": keys[pygame.K_UP],
             "down": keys[pygame.K_DOWN],
             "left": keys[pygame.K_LEFT],
-            "right": keys[pygame.K_RIGHT],
-            "shoot": keys[pygame.K_SPACE]
+            "right": keys[pygame.K_RIGHT]
         }
     }
 

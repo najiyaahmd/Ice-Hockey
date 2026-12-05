@@ -1,4 +1,3 @@
-
 # Game constants
 WIDTH = 1000 # of rink
 HEIGHT = 600  

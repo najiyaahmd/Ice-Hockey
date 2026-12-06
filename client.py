@@ -1,4 +1,8 @@
-#implement graphical window with pygame
+import socket
+import argparse
+from threading import Thread, RLock
+
+from network import encode_message, MessageBuffer
 import pygame
 
 from game import (
@@ -11,6 +15,10 @@ from game import (
     PLAYER_RADIUS,
     PUCK_RADIUS
 )
+
+SERVER_HOST = "127.0.0.1"
+SERVER_PORT = 5555
+
 # Rink colours with RGB colour values
 ICE = (234, 246, 252) #icy blue base
 RED = (214, 69, 69) #red centerline lines
@@ -25,6 +33,125 @@ BLACK = (23, 23, 23)
 WHITE = (255, 255, 255)
 SCOREBOARD = (36, 52, 71)
 #note: need to return whole numbers so it aligns with the pixel coordinates
+
+
+class TCPGameClient:
+    def __init__(self, host=SERVER_HOST, port=SERVER_PORT):
+        self.host = host
+        self.port = port
+
+        self.socket = None
+        self.connected = False
+        self.player_id = None
+        self.state = None
+        self.error = None
+
+        self.buffer = MessageBuffer()
+        self.lock = RLock()
+        self.receiver_thread = None
+
+    def connect(self): #establishes connection and sends join req
+        self.socket = socket.create_connection(
+            (self.host, self.port),
+            timeout=5
+        )
+
+        self.socket.settimeout(1.0)
+        self.connected = True
+
+        self.send({"type": "join"}) 
+
+        self.receiver_thread = Thread(
+            target=self.receive_messages,
+            daemon=True
+        )
+
+        self.receiver_thread.start()
+
+    def send(self, message):
+        if not self.connected:
+            return
+
+        try:
+            self.socket.sendall(
+                encode_message(message)
+            )
+
+        except OSError as error:
+            with self.lock:
+                self.error = str(error)
+                self.connected = False
+
+    def receive_messages(self):
+        try:
+            while self.connected:
+                try:
+                    data = self.socket.recv(4096)
+
+                except socket.timeout:
+                    continue
+
+                if not data:
+                    break
+
+                messages = self.buffer.feed(data)
+
+                for message in messages:
+                    message_type = message.get("type")
+
+                    with self.lock:
+                        if message_type == "welcome":
+                            self.player_id = message["player_id"]
+
+                            print(
+                                f"Connected as Player "
+                                f"{self.player_id}"
+                            )
+
+                        elif message_type == "state":
+                            self.state = message
+
+                        elif message_type == "error":
+                            self.error = message["message"]
+                            self.connected = False
+                            return
+
+        except (OSError, ValueError) as error:
+            if self.connected:
+                with self.lock:
+                    self.error = str(error)
+
+        finally:
+            with self.lock:
+                self.connected = False
+
+    def get_state(self):
+        with self.lock:
+            return self.state
+
+    def send_input(self, inputs):
+        self.send({
+            "type": "input",
+            **inputs
+        })
+
+    def restart(self):
+        self.send({"type": "restart"})
+
+    def close(self):
+        self.connected = False
+
+        if self.socket is not None:
+            try:
+                self.socket.shutdown(socket.SHUT_RDWR)
+            except OSError:
+                pass
+
+            self.socket.close()
+
+        if self.receiver_thread is not None:
+            self.receiver_thread.join(timeout=2)
+
 
 def draw_players(screen, state, font):
   #instead of writing seperate drawing code for each player, loop dictionary
@@ -263,6 +390,137 @@ def main():
 
     pygame.quit()
 
+#add multiplayer keyboard controls
+def get_online_inputs():
+    keys = pygame.key.get_pressed()
+
+    return {
+        "up": bool(keys[pygame.K_w] or keys[pygame.K_UP]),
+        "down": bool(keys[pygame.K_s] or keys[pygame.K_DOWN]),
+        "left": bool(keys[pygame.K_a] or keys[pygame.K_LEFT]),
+        "right": bool(keys[pygame.K_d] or keys[pygame.K_RIGHT])
+    }
+
+#online game loop
+def online_main(host, port):
+    pygame.init()
+
+    screen = pygame.display.set_mode((WIDTH, HEIGHT))
+    pygame.display.set_caption("Ice Hockey - TCP Multiplayer")
+
+    clock = pygame.time.Clock()
+
+    font = pygame.font.SysFont(None, 36)
+    title_font = pygame.font.SysFont(None, 64)
+    message_font = pygame.font.SysFont(None, 28)
+
+    client = TCPGameClient(host, port)
+
+    running = True
+
+    try:
+        client.connect()
+
+        while running:
+            clock.tick(FPS)
+
+            for event in pygame.event.get():
+                if event.type == pygame.QUIT:
+                    running = False
+
+                elif event.type == pygame.KEYDOWN:
+                    if event.key == pygame.K_ESCAPE:
+                        running = False
+
+                    elif event.key == pygame.K_r:
+                        client.restart()
+
+            if not running:
+                break
+
+            state = client.get_state()
+
+            if client.connected and client.player_id is not None:
+                client.send_input(get_online_inputs())
+
+            draw_rink(screen)
+
+            if state is not None:
+                draw_players(screen, state, font)
+                draw_puck(screen, state)
+                draw_scoreboard(screen, state, font)
+
+                draw_game_over(
+                    screen,
+                    state,
+                    title_font,
+                    message_font
+                )
+
+            if not client.connected:
+                message = client.error or "Disconnected from server"
+
+            elif client.player_id is None:
+                message = "Connecting to server..."
+
+            elif state is None or not state.get("ready", False):
+                message = "Waiting for another player..."
+
+            else:
+                message = (
+                    f"Player {client.player_id} | TCP Multiplayer"
+                    " | R: Restart | ESC: Quit"
+                )
+
+            text = message_font.render(
+                message, True, (20, 30, 45)
+            )
+
+            screen.blit(
+                text,
+                (WIDTH // 2 - text.get_width() // 2,
+                 HEIGHT - 35)
+            )
+
+            pygame.display.flip()
+
+    except OSError as error:
+        print(f"Connection failed: {error}")
+
+    finally:
+        client.close()
+        pygame.quit()
+
+
 
 if __name__ == "__main__":
-    main()
+    parser = argparse.ArgumentParser(
+        description="Ice Hockey Game"
+    )
+
+    parser.add_argument(
+        "--online",
+        action="store_true",
+        help="Play TCP multiplayer"
+    )
+
+    parser.add_argument(
+        "--host",
+        default=SERVER_HOST,
+        help="Server IP address"
+    )
+
+    parser.add_argument(
+        "--port",
+        type=int,
+        default=SERVER_PORT,
+        help="Server port"
+    )
+
+    args = parser.parse_args()
+
+    if args.online:
+        online_main(args.host, args.port)
+    else:
+        main()
+

@@ -144,6 +144,9 @@ class TCPGameServer:
         self.clients = {} #stores aockets associated with the player IDs
         self.clients_lock = RLock() #protects the client dictionary from simultaneous thread access
 
+        self.game_thread = None #stores thread responsible for running 
+        self.active_sockets = set() #tracks accepted connections including clients that havent sent join msg yet
+    
     def start(self):
         self.server_socket = socket.socket(
             socket.AF_INET,  #IPv4 addressing
@@ -161,21 +164,85 @@ class TCPGameServer:
         )
 
         self.server_socket.listen(2) #requests backlog of 2 pending connections
-
-        print(f"TCP server listening on {self.host}:{self.port}")
-
-    def accept_connections(self): #servers waits until client attempts to connect
+        
         self.running = True
 
+        self.game_thread = Thread(
+            target=self.game_loop,
+            daemon=True
+        )
+
+        self.game_thread.start()
+        print(f"TCP server listening on {self.host}:{self.port}")
+
+
+    def game_loop(self):
+        dt = self.game_server.dt
+        next_tick = time.monotonic()
+
+        print(
+            f"Game simulation running at "
+            f"{self.game_server.tick_rate} Hz."
+        )
+
+        #each iteration:
+            # updates authoritative game using latest player inputs
+            #broadcasts resulting game to clients
+            #wait until next scheduled tick (60 a second) 
+        while self.running:
+            self.game_server.update()
+            self.broadcast_state()
+
+            next_tick += dt
+            #time.monotic() provides steadily increasing clock that isnt affected by changes to computer system time
+            remaining = next_tick - time.monotonic() 
+
+            if remaining > 0:
+                time.sleep(remaining)
+            else:
+                next_tick = time.monotonic()
+
+
+    def broadcast_state(self):
+        state = self.game_server.get_state()
+        message = encode_message(state)
+
+        with self.clients_lock:
+            clients = list(self.clients.items())
+
+        for player_id, client_socket in clients:
+            try:
+                client_socket.sendall(message)
+
+            except OSError:
+                try:
+                    client_socket.shutdown(
+                        socket.SHUT_RDWR
+                    )
+                except OSError:
+                    pass
+
+    
+    def accept_connections(self):
         while self.running:
             try:
                 client_socket, address = (
                     self.server_socket.accept()
                 )
+
             except OSError:
                 if self.running:
                     raise
                 break
+
+            client_socket.settimeout(1.0)
+
+            with self.clients_lock:
+                if not self.running:
+                    client_socket.close()
+                    break
+
+                self.active_sockets.add(client_socket)
 
             print(f"New TCP connection from {address}")
 
@@ -187,25 +254,30 @@ class TCPGameServer:
 
             client_thread.start()
 
+
     def handle_client(self, client_socket, address):
         player_id = None
         buffer = MessageBuffer()
 
         try:
             while self.running:
-                data = client_socket.recv(4096) #recv upto 4096 bytes from client
+                try:
+                    data = client_socket.recv(4096)
+
+                except socket.timeout:
+                    continue
 
                 if not data:
                     break
 
-                messages = buffer.feed(data) #reconstructs complete JSON 
+                messages = buffer.feed(data)
 
                 for message in messages:
                     message_type = message.get("type")
 
                     if player_id is None:
                         if message_type != "join":
-                            client_socket.sendall( #sends all supplied bytes or raises an error
+                            client_socket.sendall(
                                 encode_message({
                                     "type": "error",
                                     "message": "Join first"
@@ -214,7 +286,7 @@ class TCPGameServer:
                             return
 
                         player_id = (
-                            self.game_server.register_player() #assigns player ID 
+                            self.game_server.register_player()
                         )
 
                         if player_id is None:
@@ -234,45 +306,75 @@ class TCPGameServer:
                         )
 
                         with self.clients_lock:
-                            self.clients[player_id] = client_socket
+                            if not self.running:
+                                return
 
-                        print(f"Assigned player {player_id} to {address}")
+                            self.clients[player_id] = (
+                                client_socket
+                            )
+
+                        print(
+                            f"Assigned player {player_id} "
+                            f"to {address}"
+                        )
 
                     elif message_type == "input":
-                        self.game_server.set_input( #updates player movement commands
+                        self.game_server.set_input(
                             player_id, message
                         )
 
                     elif message_type == "restart":
                         self.game_server.restart()
 
-        except (OSError, ValueError) as error:
-            print(f"Client connection error: {error}")
+                        with self.game_server.lock:
+                            if (
+                                len(self.game_server.connected_players) == 2
+                                and self.game_server.game.status == "waiting"
+                            ):
+                                self.game_server.game.status = "playing"
 
-        finally: #ensures connection cleanup 
-            if player_id is not None:
-                with self.clients_lock:
+        except (OSError, ValueError) as error:
+            if self.running:
+                print(f"Client connection error: {error}")
+
+        finally:
+            with self.clients_lock:
+                self.active_sockets.discard(client_socket)
+
+                if player_id is not None:
                     self.clients.pop(player_id, None)
-                    self.game_server.disconnect_player(player_id) #releases player slot
+
+                    self.game_server.disconnect_player(
+                        player_id
+                    )
 
             client_socket.close()
 
             print(f"Connection closed: {address}")
 
-    def stop(self): #ensures server closes registered client sockets and listening sockets when shutting down
+    
+    def stop(self):
+        self.running = False
+
         if self.server_socket is not None:
-            self.server_socket.close() #releases socket
+            self.server_socket.close()
             self.server_socket = None
+
         with self.clients_lock:
-            for client_socket in self.clients.values():
-                try:
-                    client_socket.shutdown(socket.SHUT_RDWR)
-                except OSError:
-                    pass
+            sockets = list(self.active_sockets)
 
-                client_socket.close()
+        for client_socket in sockets:
+            try:
+                client_socket.shutdown(
+                    socket.SHUT_RDWR
+                )
+            except OSError:
+                pass
 
-            self.clients.clear()
+            client_socket.close()
+
+        if self.game_thread is not None:
+            self.game_thread.join(timeout=3)
 
         print("TCP server stopped.")
 

@@ -4,7 +4,7 @@ A real-time, two-player, ice hockey game developed using Python, Pygame, and TCP
 
 ## Project Objective
 
-The objective of this project is to develop a multiplayer networked game and investigate the differences between TCP and UDP communication in real time interactive applications.
+The objective of this project is to develop a multiplayer networked game and investigate the differences between TCP communication in real time interactive applications.
 
 The project will evaluate how latency, jitter, packet loss, and transport protocol reliability affect gameplay responsiveness and synchronization.
 
